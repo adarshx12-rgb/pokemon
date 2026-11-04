@@ -5,6 +5,9 @@ export const SITE_URL = new URL('https://pokefame.com');
 export const HOME_TITLE = 'Pokemon Cards, Rare Cards & Showdown';
 export const HOME_DESCRIPTION = 'Explore Pokémon cards and rare Pokémon cards with collector notes and dated price estimates. Build teams and play a Pokémon showdown on Pokéfame.';
 
+/** Square preview for Google's search-result thumbnail tile; the wide image stays first for social cards. */
+export const SQUARE_IMAGE = { url: '/social-image-square', width: 1200, height: 1200, type: 'image/png', alt: 'POKÉFAME — rare Pokémon cards' };
+
 export function pageMetadata({ title, description, path, image }: {
   title: string;
   description: string;
@@ -30,7 +33,7 @@ export function pageMetadata({ title, description, path, image }: {
       title: fullTitle,
       description,
       url: new URL(path, SITE_URL).href,
-      images: [preview],
+      images: image ? [preview] : [preview, SQUARE_IMAGE],
     },
     twitter: {
       card: 'summary_large_image',

@@ -14,15 +14,17 @@ test('home exposes readable guide content and complete sharing metadata without 
   await expect(page.locator('h1')).toHaveCount(1);
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', /^https:\/\/pokefame\.com\/?$/);
   await expect(page.locator('meta[property="og:url"]')).toHaveAttribute('content', /^https:\/\/pokefame\.com\/?$/);
-  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', 'https://pokefame.com/social-image');
-  await expect(page.locator('meta[property="og:image:width"]')).toHaveAttribute('content', '1200');
-  await expect(page.locator('meta[property="og:image:height"]')).toHaveAttribute('content', '630');
+  await expect(page.locator('meta[property="og:image"]').first()).toHaveAttribute('content', 'https://pokefame.com/social-image');
+  await expect(page.locator('meta[property="og:image:width"]').first()).toHaveAttribute('content', '1200');
+  await expect(page.locator('meta[property="og:image:height"]').first()).toHaveAttribute('content', '630');
   await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute('content', 'summary_large_image');
   const schema = JSON.parse(await page.locator('script[type="application/ld+json"]').innerText());
-  const [site, org] = schema['@graph'];
+  const [site, webPage, org] = schema['@graph'];
   expect(site['@type']).toBe('WebSite');
   expect(site.url).toBe('https://pokefame.com/');
   expect(org).toMatchObject({ '@type': 'Organization', logo: 'https://pokefame.com/apple-icon.png' });
+  expect(webPage).toMatchObject({ '@type': 'WebPage', primaryImageOfPage: { url: 'https://pokefame.com/social-image-square' } });
+  await expect(page.locator('meta[property="og:image"]').nth(1)).toHaveAttribute('content', 'https://pokefame.com/social-image-square');
   await context.close();
 });
 
@@ -45,7 +47,7 @@ test('card pages have unique metadata and use card artwork for sharing', async (
   await page.goto('/cards/ex8-107', { waitUntil: 'domcontentloaded' });
   await expect(page).toHaveTitle(/Rayquaza.*Deoxys.*Pokéfame/);
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://pokefame.com/cards/ex8-107');
-  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', /images\.pokemontcg\.io\/ex8\/107/);
+  await expect(page.locator('meta[property="og:image"]').first()).toHaveAttribute('content', /images\.pokemontcg\.io\/ex8\/107/);
   await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /Rayquaza.*Deoxys/);
   const trail = JSON.parse(await page.locator('script[type="application/ld+json"]').innerText());
   expect(trail.itemListElement.map((i: { name: string }) => i.name)).toEqual(['Home', 'The Vault', 'Rayquaza ★ #107']);
@@ -66,6 +68,9 @@ test('crawl endpoints and social preview image are available', async ({ request 
   const png = await image.body();
   expect(png.readUInt32BE(16)).toBe(1200);
   expect(png.readUInt32BE(20)).toBe(630);
+  const square = await (await request.get('/social-image-square')).body();
+  expect(square.readUInt32BE(16)).toBe(1200);
+  expect(square.readUInt32BE(20)).toBe(1200);
 });
 
 test('AI crawlers are allowed and llms.txt maps the site', async ({ request }) => {

@@ -11,7 +11,7 @@ import { isStatMove, type BattleEvent, type EndEvent, type MegaForm, type Side, 
 import { applyEvent, initView, megaLabel, teamNames, type BattleView } from '@/lib/battle/view';
 import { HpPanel } from './HpPanel';
 import { MegaStone } from './MegaStone';
-import { MegaAura } from './MegaEvolution';
+import { MegaAura, MEGA_SYMBOL_SRC } from './MegaEvolution';
 import { TextBox } from './TextBox';
 import { Arena } from './Arena';
 import { PokemonSprite } from './PokemonSprite';
@@ -80,6 +80,11 @@ export function BattleScreen({ teamA, teamB, seed, classic, onFinish, onEdit, on
   useEffect(() => {
     if (!playing) busy.current = false;
   }, [playing]);
+
+  // Fetch the Mega emblem early so it is ready when the burst reveals it.
+  useEffect(() => {
+    if ([...teamA, ...teamB].some(m => m.pokemon.megas?.length)) new Image().src = MEGA_SYMBOL_SRC;
+  }, [teamA, teamB]);
 
   // On phones the page header pushes the arena below the fold; start the battle with it in view.
   useEffect(() => {

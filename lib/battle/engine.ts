@@ -3,7 +3,7 @@ import { chooseMove, STRUGGLE } from './moves';
 import { createRng, type Rng } from './rng';
 import { applyStage, hitChance, statMultiplier, ZERO_STAGES, type Stages } from './stages';
 import { statsAtLevel50 } from './stats';
-import { isStatMove, type BattleEvent, type Side, type TeamMember } from './types';
+import { isStatMove, type BattleEvent, type MegaForm, type Side, type TeamMember } from './types';
 
 export const TURN_CAP = 500;
 const DEFAULT_PP = 5; // old cached data has no pp field
@@ -81,6 +81,13 @@ export function createBattle(teamA: TeamMember[], teamB: TeamMember[], seed: num
     switchIn(side);
   };
   const turnOf = (side: Side) => !ended && !pending.length && actors[0]?.side === side;
+  // The new types and stats count from the next attack (Speed from the next round); HP stays, as in the games.
+  const evolve = (side: Side, index: number, form: MegaForm) => {
+    const fighter = sides[side][index];
+    fighter.form = form.name;
+    fighter.combatant = { types: form.types, stats: { ...statsAtLevel50(form.baseStats), hp: fighter.maxHp } };
+    events.push({ kind: 'mega', side, index, form: form.name });
+  };
 
   return {
     initialEvents: [...events],
@@ -100,6 +107,17 @@ export function createBattle(teamA: TeamMember[], teamB: TeamMember[], seed: num
       const damaging = usable.filter(m => !isStatMove(m));
       if (!damaging.length) return usable[0].name;
       return chooseMove(damaging, attacker.combatant, sides[other(side)][active[other(side)]].combatant).name;
+    },
+    /** Mega Evolves `side`'s active Pokémon into `mega` before it picks a move; the turn stays with it. */
+    megaEvolve(side: Side, mega: string): BattleEvent[] {
+      if (!turnOf(side)) return [];
+      const { index } = actors[0];
+      const attacker = sides[side][index];
+      const form = attacker.member.pokemon.megas?.find(f => f.name === mega);
+      if (!form || attacker.form) return [];
+      const start = events.length;
+      evolve(side, index, form);
+      return events.slice(start);
     },
     /** Plays `side`'s move; with `mega` (one of its Mega forms) the Pokémon Mega Evolves first. Any number of Pokémon may Mega Evolve, each once. */
     playMove(side: Side, moveName: string, mega?: string): BattleEvent[] {
@@ -125,12 +143,7 @@ export function createBattle(teamA: TeamMember[], teamB: TeamMember[], seed: num
 
       const start = events.length;
       actors.shift();
-      if (form) {
-        // The new types and stats count from this attack (Speed from the next round); HP stays, as in the games.
-        attacker.form = form.name;
-        attacker.combatant = { types: form.types, stats: { ...statsAtLevel50(form.baseStats), hp: attacker.maxHp } };
-        events.push({ kind: 'mega', side, index, form: form.name });
-      }
+      if (form) evolve(side, index, form);
       events.push({ kind: 'useMove', side, index, move, ppLeft });
 
       const selfTarget = isStatMove(move) && move.target === 'self';

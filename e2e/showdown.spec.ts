@@ -261,16 +261,18 @@ test('an eligible Pokémon Mega Evolves mid-battle with higher stats and a new l
   const megaX = page.getByTestId('mega-A-charizard-mega-x');
   await expect(megaX).toHaveAccessibleName('Mega Evolve into Mega Charizard X');
   await expect(page.getByTestId('mega-A-charizard-mega-y')).toBeVisible();
+  // Mega Evolution plays as soon as it is chosen, before any move.
   await megaX.click();
-  await expect(megaX).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('mega-stats-A')).toContainText('Fire / Dragon');
-  await expect(page.getByTestId('mega-stats-A')).toContainText('Atk 100→150'); // level-50 stats from base 80 → 130
-  await page.getByTestId('move-A-tackle').click();
   await expect(page.getByTestId('battle-stage')).toContainText('CHARIZARD has Mega Evolved into MEGA CHARIZARD X!');
   await expect(page.getByTestId('arena-pokemon-A')).toHaveAttribute('src', /back\/10034\.png$|official-artwork\/10034\.png$/);
   await expect(page.getByRole('region', { name: 'Your Mega Charizard X moves' })).toBeVisible();
+  await expect(page.getByTestId('mega-stats-A')).toContainText('Fire / Dragon');
+  await expect(page.getByTestId('mega-stats-A')).toContainText('Atk 100→150'); // level-50 stats from base 80 → 130
   await expect(page.locator('[data-testid^="mega-A-"]')).toHaveCount(0); // once per Pokémon
   await expect(page.getByText('MEGA CHARIZARD X', { exact: true })).toBeVisible(); // HP panel name
+  // The turn is still Charizard's: it now picks its move.
+  await page.getByTestId('move-A-tackle').click();
+  await expect(page.getByTestId('battle-stage')).toContainText('CHARIZARD used TACKLE!');
 });
 
 test('a Mega Evolved Pokémon shows its Mega sprite in classic mode with reduced motion', async ({ page }) => {
@@ -282,7 +284,6 @@ test('a Mega Evolved Pokémon shows its Mega sprite in classic mode with reduced
   await page.getByTestId('battle-start').click();
   await expect(page.getByTestId('arena-pokemon-A')).toHaveAttribute('src', /back\/6\.png$/);
   await page.getByTestId('mega-A-charizard-mega-y').click();
-  await page.getByTestId('move-A-tackle').click();
   await expect(page.getByTestId('arena-pokemon-A')).toHaveAttribute('src', /back\/10035\.png$/);
 });
 

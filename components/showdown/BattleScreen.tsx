@@ -11,6 +11,7 @@ import { isStatMove, type BattleEvent, type EndEvent, type MegaForm, type Side, 
 import { applyEvent, initView, megaLabel, teamNames, type BattleView } from '@/lib/battle/view';
 import { HpPanel } from './HpPanel';
 import { MegaStone } from './MegaStone';
+import { MegaAura } from './MegaEvolution';
 import { TextBox } from './TextBox';
 import { Arena } from './Arena';
 import { PokemonSprite } from './PokemonSprite';
@@ -52,7 +53,6 @@ export function BattleScreen({ teamA, teamB, seed, classic, onFinish, onEdit, on
   const sequence = useRef(0);
   const [fx, setFx] = useState<Fx | null>(null); // latest effect, drives the screen flash
   const [sideFx, setSideFx] = useState<Record<Side, Fx | null>>({ A: null, B: null }); // latest effect per sprite
-  const [megaPick, setMegaPick] = useState<Record<Side, string | null>>({ A: null, B: null }); // a Mega form to take with the next move
   const playing = events.length > 0 && index <= events.length;
   const end = events.find((event): event is EndEvent => event.kind === 'end');
 
@@ -88,9 +88,8 @@ export function BattleScreen({ teamA, teamB, seed, classic, onFinish, onEdit, on
 
   const attack = (side: Side, moveName: string) => {
     if (busy.current || playing || end) return;
-    const next = battle.playMove(side, moveName, megaPick[side] ?? undefined);
+    const next = battle.playMove(side, moveName);
     if (!next.length) return;
-    setMegaPick(p => ({ ...p, [side]: null }));
     // A fainted Pokémon is replaced by the next healthy one in line.
     for (let side = battle.replacing; side; side = battle.replacing) next.push(...replaceFirstHealthy(battle, (side === 'A' ? teamA : teamB).length));
     busy.current = true;
@@ -98,8 +97,17 @@ export function BattleScreen({ teamA, teamB, seed, classic, onFinish, onEdit, on
     setIndex(0);
   };
 
+  // Mega Evolution plays at once; the same Pokémon then chooses its move.
+  const megaEvolve = (side: Side, form: string) => {
+    if (busy.current || playing || end) return;
+    const next = battle.megaEvolve(side, form);
+    if (!next.length) return;
+    busy.current = true;
+    setEvents(next);
+    setIndex(0);
+  };
+
   const animMs = `${450 / speed}ms`;
-  const megaMs = `${1400 / speed}ms`;
   const teamOf = (side: Side) => (side === 'A' ? teamA : teamB);
   const formOf = (side: Side, idx: number): MegaForm | undefined => {
     const name = view.forms[side][idx];
@@ -114,15 +122,24 @@ export function BattleScreen({ teamA, teamB, seed, classic, onFinish, onEdit, on
     const p = form ? { ...base, name: form.name, types: form.types, sprites: form.sprites } : base;
     // The key only changes when this sprite gets a new effect, so idle sprites never replay an animation.
     const f = sideFx[side];
+    if (f?.kind === 'mega' && form) {
+      // The old form glows white and bursts apart; the Mega form appears out of the light.
+      return (
+        <div key={`${side}-${idx}-${f.key}`} className="relative size-full" data-testid={`mega-fx-${side}`}>
+          <div className={styles.megaOld}><PokemonSprite pokemon={base} side={side} classic={classic} ghost /></div>
+          <div className={styles.megaNew}><PokemonSprite pokemon={p} side={side} classic={classic} /></div>
+          <MegaAura />
+        </div>
+      );
+    }
     const anim = view.fainted[side][idx] ? 'faint-drop'
       : f?.kind === 'enter' ? (side === 'A' ? 'slide-in-left' : 'slide-in-right')
-      : f?.kind === 'mega' ? 'mega-evolve'
       : f?.kind === 'lunge' ? (side === 'A' ? 'lunge-a' : 'lunge-b')
       : f?.kind === 'hit' ? (f.strong ? 'shake-strong' : 'shake')
       : null;
     return (
       <div key={`${side}-${idx}-${f?.key ?? 'none'}`} className="relative size-full"
-        style={anim ? { animation: `${anim} ${anim === 'mega-evolve' ? megaMs : animMs} ease-out both` } : undefined}>
+        style={anim ? { animation: `${anim} ${animMs} ease-out both` } : undefined}>
         <PokemonSprite pokemon={p} side={side} classic={classic} />
       </div>
     );
@@ -147,7 +164,10 @@ export function BattleScreen({ teamA, teamB, seed, classic, onFinish, onEdit, on
       <Arena player={sprite('A')} opponent={sprite('B')} playerPanel={panel('A')} opponentPanel={panel('B')}
         overlay={fx?.kind === 'hit' ? <div key={fx.key} aria-hidden className="pointer-events-none absolute inset-0"
           style={{ backgroundColor: fx.color, animation: `hit-flash ${animMs} ease-out both` }} />
-          : fx?.kind === 'mega' && <div key={fx.key} aria-hidden className={`pointer-events-none absolute inset-0 ${styles.megaFlash}`} style={{ animation: `hit-flash ${megaMs} ease-out both` }} />}
+          : fx?.kind === 'mega' && <div key={fx.key} aria-hidden className="pointer-events-none absolute inset-0">
+            <div className={`absolute inset-0 ${styles.megaDim}`} />
+            <div className={`absolute inset-0 ${styles.megaFlash}`} />
+          </div>}
         dialogue={<div>
           <TextBox key={view.messageId} message={prompt} speed={speed} />
           {!playing && !end && <p className={styles.turnPrompt} data-testid="turn-prompt">Turn {battle.turn} · {nextSide === 'A' ? 'Your' : 'Opponent'} {nextName}: choose a move.</p>}
@@ -162,27 +182,26 @@ export function BattleScreen({ teamA, teamB, seed, classic, onFinish, onEdit, on
             const title = form ? formTitle(form.name, member.pokemon.name) : displayName(member.pokemon.name);
             // Every Pokémon with a Mega form may Mega Evolve once, while it can still fight.
             const megas = !form && !view.fainted[side][idx] ? member.pokemon.megas ?? [] : [];
-            const picked = megas.find(f => f.name === megaPick[side]);
             const before = statsAtLevel50(member.pokemon.baseStats);
             return <section key={side} className={styles.moveMenu} aria-label={`${side === 'A' ? 'Your' : 'Opponent'} ${title} moves`} data-active={ready} data-next={nextSide === side}>
-              <h2><span>{side === 'A' ? 'Your' : 'Opponent'} {title}{form && <MegaStone size={16} />}</span><small>{ready ? (picked ? 'Mega Evolves, then attacks: choose a move' : 'Choose a move') : playing ? 'Playing move…' : end ? 'Battle over' : 'Waiting'}</small></h2>
+              <h2><span>{side === 'A' ? 'Your' : 'Opponent'} {title}{form && <MegaStone size={16} />}</span><small>{ready ? 'Choose a move' : playing ? (events[0]?.kind === 'mega' ? 'Mega Evolving…' : 'Playing move…') : end ? 'Battle over' : 'Waiting'}</small></h2>
               {megas.length > 0 && <div className={styles.megaPicks}>
                 {megas.map(f => {
-                  const on = megaPick[side] === f.name;
                   const name = formTitle(f.name, member.pokemon.name);
                   // One form shows "Mega" (or "Primal"); several show their letter, e.g. "Mega X".
                   const short = megas.length > 1 ? name.replace(`${displayName(member.pokemon.name)} `, '') : name.split(' ')[0];
-                  return <button key={f.name} type="button" className={styles.megaButton} data-testid={`mega-${side}-${f.name}`} aria-pressed={on} disabled={!ready}
+                  return <button key={f.name} type="button" className={styles.megaButton} data-testid={`mega-${side}-${f.name}`} disabled={!ready}
                     aria-label={`Mega Evolve into ${name}`} title={`Mega Evolve into ${name}`}
-                    onClick={() => setMegaPick(p => ({ ...p, [side]: on ? null : f.name }))}>
+                    onClick={() => megaEvolve(side, f.name)}
+                    onPointerUp={event => { if (event.pointerType === 'touch' && ready) megaEvolve(side, f.name); }}>
                     <MegaStone /><span>{short}</span>
                   </button>;
                 })}
               </div>}
-              {picked && (() => {
-                const after = statsAtLevel50(picked.baseStats);
+              {form && (() => {
+                const after = statsAtLevel50(form.baseStats);
                 return <p className={styles.megaStats} data-testid={`mega-stats-${side}`}>
-                  <span>{picked.types.map(displayName).join(' / ')}</span>
+                  <span>{form.types.map(displayName).join(' / ')}</span>
                   {STAT_LABELS.map(([key, label]) => <span key={key} data-up={after[key] > before[key] || undefined} data-down={after[key] < before[key] || undefined}>
                     {label} {before[key]}→{after[key]}
                   </span>)}

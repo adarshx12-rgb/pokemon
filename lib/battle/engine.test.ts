@@ -296,6 +296,31 @@ describe('mega evolution', () => {
     expect(battle.form('A', 0)).toBe('zard-mega-x');
   });
 
+  it('Mega Evolves on its own, before a move is chosen, and keeps the turn', () => {
+    const normal = megaMember('zard', base({ atk: 80 }), base({ atk: 200 }));
+    const plain = createBattle([normal], [foe()], 7).playMove('A', 'tackle');
+    const battle = createBattle([normal], [foe()], 7);
+    expect(battle.megaEvolve('A', 'zard-mega-x')).toEqual([{ kind: 'mega', side: 'A', index: 0, form: 'zard-mega-x' }]);
+    expect(battle.form('A', 0)).toBe('zard-mega-x');
+    expect(battle.nextSide).toBe('A');
+    expect(battle.turn).toBe(1);
+    expect(battle.ppLeft('A', 0)).toEqual([10]);
+    const events = battle.playMove('A', 'tackle');
+    expect(kinds(events)[0]).toBe('useMove');
+    expect(firstDamage(events).amount).toBeGreaterThan(firstDamage(plain).amount);
+  });
+
+  it('refuses to Mega Evolve out of turn, twice, or into an unknown form', () => {
+    const battle = createBattle([megaMember('zard', base({ hp: 255 }), base({ hp: 255 }))], [megaMember('blaze', base({ hp: 255 }), base({ hp: 255 }))], 4);
+    expect(battle.nextSide).toBe('A');
+    expect(battle.megaEvolve('B', 'blaze-mega-x')).toEqual([]);
+    expect(battle.megaEvolve('A', 'nope-mega')).toEqual([]);
+    expect(battle.megaEvolve('A', 'zard-mega-x')).toHaveLength(1);
+    expect(battle.megaEvolve('A', 'zard-mega-y')).toEqual([]);
+    expect(battle.playMove('A', 'tackle', 'zard-mega-y')).toEqual([]);
+    expect(battle.form('A', 0)).toBe('zard-mega-x');
+  });
+
   it('lets every eligible Pokémon on a team Mega Evolve', () => {
     const frail = megaMember('two', base({ hp: 20, def: 10, spe: 10 }), base({ hp: 20, def: 10, spe: 10 }));
     const sturdy = megaMember('three', base({ hp: 255, def: 255, spe: 10 }), base({ hp: 255, def: 255, spe: 10 }));
